@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         禅道打开需求链接
 // @namespace    http://tampermonkey.net/
-// @version      2.1.8
+// @version      2.1.9
 // @description  在禅道任务列表查看需求链接和项目截止日期，批量完成任务，并在原型目录标记任务状态
 // @updateURL    https://raw.githubusercontent.com/gp0119/Tampermonkey/master/zentao-open-requirement-link.user.js
 // @downloadURL  https://raw.githubusercontent.com/gp0119/Tampermonkey/master/zentao-open-requirement-link.user.js
@@ -16,7 +16,7 @@
 // @grant        GM_addValueChangeListener
 // @grant        unsafeWindow
 // ==/UserScript==
-// https://raw.githubusercontent.com/gp0119/Tampermonkey/master/zentao-open-requirement-link.user.js?v=2.1.8
+// https://raw.githubusercontent.com/gp0119/Tampermonkey/master/zentao-open-requirement-link.user.js?v=2.1.9
 
 ;(function () {
   'use strict'
@@ -103,14 +103,18 @@
   function parseRequirementLink(content, baseUrl) {
     const link = content.querySelector('a[href]:not([href=""])')
     if (!link) return
-    const url = URL.parse(link.getAttribute('href'), baseUrl)
+    let url = URL.parse(link.getAttribute('href'), baseUrl)
     if (!url || !['http:', 'https:'].includes(url.protocol)) return
 
-    // 禅道可能把链接的 # 片段留在超链接后的文本里。
+    // 禅道可能把 # 片段或从 ~ 开始的原型路径留在超链接后的文本里。
     const trailingText = link.nextSibling
     if (!url.hash && trailingText?.nodeType === Node.TEXT_NODE) {
-      const fragment = trailingText.textContent.trim().match(/^#\S+/)?.[0]
-      if (fragment) url.hash = fragment
+      const suffix = trailingText.textContent.trim().match(/^[#~]\S+/)?.[0]
+      if (suffix?.startsWith('#')) url.hash = suffix
+      if (suffix?.startsWith('~') && url.hostname === PROTOTYPE_HOST && !url.search) {
+        const fullUrl = new URL(url.href + suffix)
+        if (prototypePageReference(fullUrl)) url = fullUrl
+      }
     }
     return { url: url.href, target: link.target }
   }
@@ -630,7 +634,8 @@
   }
 
   function storyLinkKey(task) {
-    return `storyLink:${task.story}/${task.storyVersion}/${task.latestStoryVersion}`
+    // 旧缓存只保留了解析后的地址，无法从截断的地址恢复完整链接。
+    return `storyLink:v2/${task.story}/${task.storyVersion}/${task.latestStoryVersion}`
   }
 
   function loadStoryLink(task) {
