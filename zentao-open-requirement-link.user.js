@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         禅道打开需求链接
 // @namespace    http://tampermonkey.net/
-// @version      2.1.9
-// @description  在禅道任务列表查看需求链接和项目截止日期，批量完成任务，并在原型目录标记任务状态
+// @version      2.1.10
+// @description  在禅道任务列表点击项目名查看全部需求，查看需求链接和项目截止日期，批量完成任务，并在原型目录标记任务状态
 // @updateURL    https://raw.githubusercontent.com/gp0119/Tampermonkey/master/zentao-open-requirement-link.user.js
 // @downloadURL  https://raw.githubusercontent.com/gp0119/Tampermonkey/master/zentao-open-requirement-link.user.js
 // @match        *://zentao.chaomeifan.com/*
@@ -16,7 +16,7 @@
 // @grant        GM_addValueChangeListener
 // @grant        unsafeWindow
 // ==/UserScript==
-// https://raw.githubusercontent.com/gp0119/Tampermonkey/master/zentao-open-requirement-link.user.js?v=2.1.9
+// https://raw.githubusercontent.com/gp0119/Tampermonkey/master/zentao-open-requirement-link.user.js?v=2.1.10
 
 ;(function () {
   'use strict'
@@ -169,6 +169,16 @@
     }
   }
 
+  function projectStoryLink({ row }) {
+    const { project, execution, executionMultiple } = row.data
+    if (!/^[1-9]\d*$/.test(project)) return
+    // 单执行项目的「需求」菜单使用执行 ID，多执行项目要查看整个项目的需求。
+    const url = !Number(executionMultiple) && /^[1-9]\d*$/.test(execution)
+      ? `execution-story-${execution}.html#app=project`
+      : `projectstory-story-${project}-0-0-allstory.html#app=project`
+    return { url, target: '_blank', rel: 'noopener', title: '查看该项目全部需求' }
+  }
+
   function enhanceTaskTable(doc, pageWindow, previous, taskProjects) {
     const grid = doc.getElementById('table-my-work')
     const holder = grid?.parentElement
@@ -182,7 +192,7 @@
       return alreadyEnhanced ? previous : undefined
     }
 
-    const nativeRenderCell = previous?.renderCell === onRenderCell ? previous.nativeRenderCell : onRenderCell
+    const nativeRenderCell = previous && previous.renderCell === onRenderCell ? previous.nativeRenderCell : onRenderCell
     const account = pageWindow.config.account
     const tasks = data.map((task) => ({ ...task, status: task.rawStatus }))
     const mine = tasks.filter((task) => task.assignedTo === account)
@@ -207,9 +217,11 @@
 
     const columns = cols.filter(({ name }) => !name.startsWith('zentao-')).map((col) => {
       if (col.name === 'name' && Number(col.width) === 0.44 && !col.extraWidth) return { ...col, width: 0.36 }
+      if (col.name !== 'project') return col
+      const projectColumn = { ...col, link: projectStoryLink }
       // 136px 是禅道文本列的默认宽度。让项目和原型名称使用任务表的剩余空间。
-      if (col.name !== 'project' || Number(col.width) !== 136) return col
-      return { ...col, width: col.extraWidth ? col.width : 248, flex: 1 }
+      if (Number(col.width) !== 136) return projectColumn
+      return { ...projectColumn, width: col.extraWidth ? col.width : 248, flex: 1 }
     })
     const dateColumn = { name: 'zentao-project-end', title: '项目截止', type: 'text', width: 96, sortType: false }
     const projectIndex = columns.findIndex(({ name }) => name === 'project')
